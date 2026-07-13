@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meta AI Image Lab — Superintelligence Visualizer</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;color:#e0e0f0;font-family:'Segoe UI',system-ui,sans-serif;overflow:hidden;height:100vh;display:flex;flex-direction:column}
+#header{padding:10px 16px;background:linear-gradient(90deg,#1a1030,#0d0d20);border-bottom:1px solid #303060;display:flex;align-items:center;gap:12px;flex-shrink:0;flex-wrap:wrap}
+#header h1{font-size:15px;color:#c084fc;font-weight:700;letter-spacing:.5px}
+#header .sub{font-size:10px;color:#888}
+#modes{display:flex;gap:4px;margin-left:auto}
+.mode-btn{background:#1a1030;border:1px solid #303060;color:#a0a0c0;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:11px;transition:all .2s}
+.mode-btn:hover,.mode-btn.active{background:#2a1060;color:#e080fc;border-color:#8050d0}
+#main{flex:1;position:relative;overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+#hud{position:absolute;top:8px;right:8px;background:rgba(10,10,26,.85);border:1px solid #303060;border-radius:6px;padding:8px 12px;font-size:10px;color:#888;pointer-events:none}
+#tooltip{position:absolute;background:rgba(10,10,26,.95);border:1px solid #5050a0;border-radius:6px;padding:8px 12px;font-size:11px;color:#e0e0f0;pointer-events:none;display:none;max-width:220px;z-index:10}
+#stats{position:absolute;bottom:8px;left:8px;background:rgba(10,10,26,.85);border:1px solid #303060;border-radius:6px;padding:6px 10px;font-size:10px;color:#666;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="header">
+  <div><h1>🧠 Meta AI Image Lab</h1><div class="sub">Superintelligence Visualizer — July 2026</div></div>
+  <div id="modes">
+    <button class="mode-btn active" data-mode="filter">Filter Gallery</button>
+    <button class="mode-btn" data-mode="timeline">Failure Timeline</button>
+    <button class="mode-btn" data-mode="reasoning">AI Reasoning</button>
+    <button class="mode-btn" data-mode="competitor">Competitor Compare</button>
+  </div>
+</div>
+<div id="main"><canvas id="c"></canvas></div>
+<div id="tooltip"></div>
+<div id="hud"></div>
+<div id="stats"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('c'),ctx=canvas.getContext('2d');
+const tooltip=$('tooltip'),hud=$('hud'),stats=$('stats');
+let W,H,mode='filter',t=0,particles=[];
+const dpr=window.devicePixelRatio||1;
+
+// Seeded PRNG
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
+const rng=mulberry32(42);
+
+function resize(){W=canvas.clientWidth;H=canvas.clientHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.scale(dpr,dpr)}
+window.addEventListener('resize',resize);resize();
+
+// Mode switching
+$('modes').onclick=e=>{const b=e.target.closest('.mode-btn');if(!b)return;document.querySelectorAll('.mode-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');mode=b.dataset.mode;particles=[]};
+
+// Touch swipe
+let tx=0;
+canvas.addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});
+canvas.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>50){const m=['filter','timeline','reasoning','competitor'];const ci=m.indexOf(mode);const ni=dx<0?(ci+1)%4:(ci+3)%4;document.querySelectorAll('.mode-btn').forEach((x,i)=>{x.classList.toggle('active',i===ni)});mode=m[ni];particles=[]}},{passive:true});
+
+// Colors
+const COL={bg:'#0a0a1a',grid:'#151530',accent:'#8050d0',text:'#e0e0f0',dim:'#666',coral:'#ff6b6b',teal:'#2dd4bf',gold:'#fbbf24',pink:'#f472b6',blue:'#60a5fa',green:'#34d399',purple:'#c084fc'};
+
+// 30 filters
+const FILTERS=[
+  {name:'Dramatic Lighting',cat:'lighting',desc:'Identifies golden hour / blue hour / studio lighting patterns'},
+  {name:'Rule of Thirds',cat:'composition',desc:'Detects grid-aligned subject placement for balanced framing'},
+  {name:'Depth of Field',cat:'composition',desc:'Simulates bokeh with foreground blur and subject isolation'},
+  {name:'Golden Hour Glow',cat:'lighting',desc:'Warm amber overlay with soft shadow elongation'},
+  {name:'Cinematic Letterbox',cat:'composition',desc:'2.39:1 anamorphic bars with lens flare artifacts'},
+  {name:'HDR Tonal Range',cat:'lighting',desc:'Expands dynamic range from pure black to clipped white'},
+  {name:'Portrait Bokeh',cat:'composition',desc:'Creamy background blur with edge-aware subject separation'},
+  {name:'Neon Cyberpunk',cat:'lighting',desc:'Cyan/magenta dual-tone with specular highlights'},
+  {name:'Vignette Pull',cat:'composition',desc:'Darkened corners drawing focus to center'},
+  {name:'Golden Ratio Spiral',cat:'composition',desc:'Fibonacci spiral overlay for natural composition'},
+  {name:'Studio Softbox',cat:'lighting',desc:'Three-point lighting with soft shadow falloff'},
+  {name:'Rule of Odds',cat:'composition',desc:'Groups subjects in threes for visual tension'},
+  {name:'Dutch Angle',cat:'composition',desc:'Tilted horizon line for unease or dynamism'},
+  {name:'Leading Lines',cat:'composition',desc:'Roads, rivers, or edges converging toward subject'},
+  {name:'Chiaroscuro',cat:'lighting',desc:'Dramatic contrast between light and shadow'},
+  {name:'Frame-within-Frame',cat:'composition',desc:'Natural frames: windows, arches, foliage'},
+  {name:'Fill Light Balance',cat:'lighting',desc:'Balances key light with subtle fill on shadows'},
+  {name:'Negative Space',cat:'composition',desc:'Large empty areas emphasizing subject isolation'},
+  {name:'Backlight Rim',cat:'lighting',desc:'Edge rim light creating subject separation'},
+  {name:'Symmetry Axis',cat:'composition',desc:'Vertical or horizontal axis symmetry detection'},
+  {name:'Twilight Gradient',cat:'lighting',desc:'Orange-to-blue sky gradient with ambient fill'},
+  {name:'Diagonal Tension',cat:'composition',desc:'Strong diagonals creating dynamic movement'},
+  {name:'Rim Light Split',cat:'lighting',desc:'Half-lit subjects with dramatic edge separation'},
+  {name:'Pattern Repetition',cat:'composition',desc:'Detects repeating patterns for visual rhythm'},
+  {name:'Rembrandt Lighting',cat:'lighting',desc:'Triangle of light on shadowed cheek'},
+  {name:'Framing Device',cat:'composition',desc:'Uses foreground objects as compositional frame'},
+  {name:'High-Key Tone',cat:'lighting',desc:'Bright, low-contrast with minimal shadows'},
+  {name:'Low-Key Drama',cat:'lighting',desc:'Dominant shadows with selective highlight pools'},
+  {name:'Atmospheric Perspective',cat:'composition',desc:'Distant objects lighter, less saturated, blue-shifted'},
+  {name:'Golden Ratio Face',cat:'composition',desc:'Facial proportions mapped to φ ratios'}
+];
+
+function hexToRgb(h){const r=parseInt(h.slice(1,3),16),g=parseInt(h.slice(3,5),16),b=parseInt(h.slice(5,7),16);return{r,g,b}}
+
+// ---- FILTER GALLERY MODE ----
+let filterParticles=[];
+function initFilterParticles(){
+  filterParticles=[];
+  for(let i=0;i<150;i++){
+    filterParticles.push({x:rng()*W,y:rng()*H,r:rng()*2+.5,vx:(rng()-.5)*.3,vy:(rng()-.5)*.3,life:rng(),color:[COL.teal,COL.purple,COL.coral,COL.gold][i%4]});
+  }
+}
+initFilterParticles();
+
+function drawFilterGallery(){
+  ctx.fillStyle=COL.bg;ctx.fillRect(0,0,W,H);
+  // Background particles
+  filterParticles.forEach(p=>{
+    p.x+=p.vx;p.y+=p.vy;p.life+=.005;
+    if(p.x<0)p.x=W;if(p.x>W)p.x=0;if(p.y<0)p.y=H;if(p.y>H)p.y=0;
+    const a=.15+Math.sin(p.life)*.1;
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle=hexToRgb(p.color).r>150?`rgba(255,255,255,${a})`:`rgba(${hexToRgb(p.color).r},${hexToRgb(p.color).g},${hexToRgb(p.color).b},${a})`;ctx.fill();
+  });
+
+  // Filter grid
+  const cols=Math.min(5,Math.floor((W-40)/130)),rows=Math.ceil(30/cols);
+  const cw=120,ch=90,gap=8,sx=(W-cols*(cw+gap)+gap)/2,sy=10;
+  let ti=0;
+  FILTERS.forEach((f,i)=>{
+    const col=i%cols,row=Math.floor(i/cols);
+    const x=sx+col*(cw+gap),y=sy+row*(ch+gap);
+    const isSelected=mouse.fx===i;
+    // Card background
+    ctx.fillStyle=isSelected?'#1a1050':'#12122a';
+    ctx.strokeStyle=isSelected?COL.purple:COL.grid;
+    ctx.lineWidth=isSelected?2:1;
+    roundRect(x,y,cw,ch,6);
+    // Category badge
+    const catCol=f.cat==='lighting'?COL.gold:COL.teal;
+    ctx.fillStyle=catCol;
+    ctx.font='8px sans-serif';ctx.fillText(f.cat.toUpperCase(),x+4,y+14);
+    // Title
+    ctx.fillStyle=COL.text;ctx.font='bold 9px sans-serif';
+    truncate(ctx,f.name,x+4,y+26,cw-8);
+    // Color swatch
+    const hue=(i*12.3+rng()*20)%360;
+    ctx.fillStyle=`hsl(${hue},60%,40%)`;
+    ctx.fillRect(x+4,y+32,cw-8,ch-48);
+    // Particle effect on card
+    if(isSelected){
+      for(let j=0;j<8;j++){
+        const angle=j*Math.PI/4+t*2;const px=x+cw/2+Math.cos(angle)*25;const py=y+ch/2+Math.sin(angle)*25;
+        ctx.beginPath();ctx.arc(px,py,2,0,Math.PI*2);ctx.fillStyle=COL.purple;ctx.globalAlpha=.5;ctx.fill();ctx.globalAlpha=1;
+      }
+    }
+    ctx.fillStyle=COL.dim;ctx.font='8px sans-serif';
+    ctx.fillText(`Filter #${i+1}`,x+4,y+ch-4);
+  });
+  hud.innerHTML=`30 Filters · ${rows} rows · Grid View`;
+  stats.textContent=`${COL.purple} Hover to inspect · Swipe to change mode`;
+}
+
+function truncate(c,t,x,w,maxLines){const lines=[];let cur='';t.split('').forEach(ch=>{const test=cur+ch;if(c.measureText(test).width>w){lines.push(cur);cur=ch}});lines.push(cur);const actualLines=Math.min(lines.length,maxLines||1);ctx.textBaseline='top';for(let i=0;i<actualLines;i++)ctx.fillText(lines[i],x,y+(i)*(10));if(actualLines>=maxLines&&lines.length>maxLines)ctx.fillText('...',x,y+(maxLines-1)*10+2);}
+function roundRect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();ctx.fill();if(ctx.lineWidth>0)ctx.stroke();}
+
+// ---- FAILURE TIMELINE MODE ----
+const timelineEvents=[
+  {hour:0,label:'Launch Day',desc:'Meta announces AI Image Generator',sentiment:85,color:COL.green},
+  {hour:6,label:'Usage Spike',desc:'50K+ images generated in first 6 hours',sentiment:90,color:COL.green},
+  {hour:12,label:'First Viral Post',desc:'SAG-AFTRA actor shares AI portrait',sentiment:70,color:COL.gold},
+  {hour:18,label:'Controversy',desc:'\"AI replaced 200 actors\" headline',sentiment:45,color:COL.coral},
+  {hour:24,label:'SAG-AFTRA Backlash',desc:'Union demands 50% royalty cuts',sentiment:25,color:COL.coral},
+  {hour:36,label:'Twitter Meltdown',desc:'#DeleteMeta trends #1 globally',sentiment:15,color:COL.coral},
+  {hour:48,label:'CEO Response',desc:'\"Too smart for its own good\"',sentiment:30,color:COL.gold},
+  {hour:54,label:'Pull Decision',desc:'Meta withdraws product after 54 hours',sentiment:35,color:COL.gold},
+  {hour:60,label:'\"Too Stupid\"',desc:'\"Too stupid to survive\" — tech press',sentiment:40,color:COL.teal},
+  {hour:72,label:'Legacy',desc:'30 filters live on forever',sentiment:55,color:COL.teal}
+];
+
+let timelineParticles=[];
+function initTimelineParticles(){
+  timelineParticles=[];
+  for(let i=0;i<100;i++){
+    timelineParticles.push({t:rng(),y:200+rng()*100,speed:.001+rng()*.002,size:rng()*3+1,color:[COL.coral,COL.gold,COL.teal,COL.purple][i%4]});
+  }
+}
+initTimelineParticles();
+
+function drawTimeline(){
+  ctx.fillStyle=COL.bg;ctx.fillRect(0,0,W,H);
+  // Background particles (sentiment drift)
+  timelineParticles.forEach(p=>{
+    p.t+=p.speed;if(p.t>1)p.t=0;
+    const px=p.t*W;const py=p.y+Math.sin(t*2+p.t*20)*30;
+    ctx.beginPath();ctx.arc(px,py,p.size,0,Math.PI*2);ctx.fillStyle=p.color;ctx.globalAlpha=.3;ctx.fill();ctx.globalAlpha=1;
+  });
+
+  const ly=120,lw=W-100,lh=H-220;
+  // Axis
+  ctx.strokeStyle=COL.grid;ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(50,ly);ctx.lineTo(50,ly+lh);ctx.lineTo(50+lw,ly+lh);ctx.stroke();
+  // Labels
+  ctx.fillStyle=COL.dim;ctx.font='9px sans-serif';
+  ctx.fillText('Sentiment',5,ly+10);ctx.fillText('72 hours →',50+lw-70,ly+lh+15);
+  ctx.fillText('100',5,ly+8);ctx.fillText('0',5,ly+lh);
+  // Sentiment curve
+  ctx.beginPath();ctx.strokeStyle=COL.purple;ctx.lineWidth=2;
+  timelineEvents.forEach((e,i)=>{
+    const ex=50+(e.hour/72)*lw;const ey=ly+lh-(e.sentiment/100)*lh;
+    if(i===0)ctx.moveTo(ex,ey);else ctx.lineTo(ex,ey);
+  });ctx.stroke();
+  // Events
+  timelineEvents.forEach((e,i)=>{
+    const ex=50+(e.hour/72)*lw;const ey=ly+lh-(e.sentiment/100)*lh;
+    // Glow
+    ctx.beginPath();ctx.arc(ex,ey,8,0,Math.PI*2);ctx.fillStyle=e.color;ctx.globalAlpha=.2+Math.sin(t*3+i)*.1;ctx.fill();ctx.globalAlpha=1;
+    // Point
+    ctx.beginPath();ctx.arc(ex,ey,4,0,Math.PI*2);ctx.fillStyle=e.color;ctx.fill();
+    // Label
+    ctx.fillStyle=COL.text;ctx.font='bold 9px sans-serif';ctx.textAlign='center';
+    ctx.fillText(e.label,ex,ey-14);
+    ctx.fillStyle=COL.dim;ctx.font='8px sans-serif';
+    ctx.fillText(`h${e.hour}`,ex,ly+lh+12);
+    // Particle flow between events
+    if(i<timelineEvents.length-1){
+      const nx=50+(timelineEvents[i+1].hour/72)*lw;const ny=ly+lh-(timelineEvents[i+1].sentiment/100)*lh;
+      for(let j=0;j<3;j++){
+        const pt=(t*2+j/3)%1;const px=ex+(nx-ex)*pt;const py=ey+(ny-ey)*pt;
+        ctx.beginPath();ctx.arc(px,py,1.5,0,Math.PI*2);ctx.fillStyle=e.color;ctx.globalAlpha=.5;ctx.fill();ctx.globalAlpha=1;
+      }
+    }
+  });ctx.textAlign='left';
+  hud.innerHTML=`72-Hour Timeline · 10 Critical Events`;
+  stats.textContent=`Peak sentiment: 90% at launch · Low: 15% at backlash · Total: 54 hours active`;
+}
+
+// ---- AI REASONING CHAIN MODE ----
+const reasoningNodes=[
+  {id:0,label:'Input Image',x:.2,y:.2,size:12,color:COL.blue},
+  {id:1,label:'Lighting Detect',x:.35,y:.12,size:8,color:COL.gold},
+  {id:2,label:'Composition',x:.35,y:.28,size:8,color:COL.teal},
+  {id:3,label:'Subject ID',x:.35,y:.44,size:8,color:COL.green},
+  {id:4,label:'Context Extract',x:.5,y:.22,size:8,color:COL.purple},
+  {id:5,label:'Hallucination!',x:.5,y:.48,size:8,color:COL.coral},
+  {id:6,label:'Filter Select',x:.65,y:.3,size:8,color:COL.pink},
+  {id:7,label:'Apply Filter',x:.8,y:.3,size:8,color:COL.teal},
+  {id:8,label:'Output',x:.9,y:.3,size:12,color:COL.gold},
+];
+const reasoningEdges=[[0,1],[0,2],[0,3],[1,4],[2,4],[3,4],[4,5],[4,6],[5,6],[6,7],[7,8]];
+let reasonParticles=[];
+function initReasonParticles(){
+  reasonParticles=[];
+  reasoningEdges.forEach(e=>{
+    for(let i=0;i<3;i++){
+      reasonParticles.push({edge:e,t:rng(),speed:.003+rng()*.002});
+    }
+  });
+}
+initReasonParticles();
+
+function drawReasoning(){
+  ctx.fillStyle=COL.bg;ctx.fillRect(0,0,W,H);
+  // Edges
+  reasoningEdges.forEach(([a,b])=>{
+    const na=reasoningNodes[a],nb=reasoningNodes[b];
+    ctx.beginPath();ctx.strokeStyle=COL.grid;ctx.lineWidth=1;ctx.setLineDash([4,4]);
+    ctx.moveTo(na.x*W,na.y*H);ctx.lineTo(nb.x*W,nb.y*H);ctx.stroke();ctx.setLineDash([]);
+  });
+  // Flow particles
+  reasonParticles.forEach(p=>{
+    p.t+=p.speed;if(p.t>1)p.t=0;
+    const na=reasoningNodes[p.edge[0]],nb=reasoningNodes[p.edge[1]];
+    const px=na.x*W+(nb.x*W-na.x*W)*p.t;const py=na.y*H+(nb.y*H-na.y*H)*p.t;
+    ctx.beginPath();ctx.arc(px,py,2,0,Math.PI*2);ctx.fillStyle=na.color;ctx.globalAlpha=.6+Math.sin(t*5)*.3;ctx.fill();ctx.globalAlpha=1;
+  });
+  // Nodes
+  reasoningNodes.forEach(n=>{
+    const px=n.x*W,py=n.y*H;
+    // Glow pulse
+    ctx.beginPath();ctx.arc(px,py,n.size+4+Math.sin(t*3)*2,0,Math.PI*2);ctx.fillStyle=n.color;ctx.globalAlpha=.15;ctx.fill();ctx.globalAlpha=1;
+    // Node
+    ctx.beginPath();ctx.arc(px,py,n.size,0,Math.PI*2);ctx.fillStyle=hexToRgb(n.color).r>150?`rgba(255,255,255,.15)`:'#12122a';ctx.fill();
+    ctx.strokeStyle=n.color;ctx.lineWidth=2;ctx.stroke();
+    // Label
+    ctx.fillStyle=COL.text;ctx.font=n.label==='Hallucination!'?'bold 9px sans-serif':'9px sans-serif';ctx.textAlign='center';
+    ctx.fillText(n.label,px,py-n.size-8);
+    // Confidence score
+    const conf=n.label==='Hallucination!'?'12%':(60+Math.floor(rng()*35))+'%';
+    ctx.fillStyle=COL.dim;ctx.font='8px sans-serif';
+    ctx.fillText(conf,px,py+n.size+12);
+  });ctx.textAlign='left';
+  hud.innerHTML='AI Reasoning Chain · Force-Directed Graph';
+  stats.textContent='8 processing nodes · 11 reasoning edges · 1 hallucination node detected';
+}
+
+// ---- COMPETITOR COMPARISON MODE ----
+const competitors=[
+  {name:'Meta AI',speed:6,quality:6,cost:8,open:5,social:9,color:COL.blue},
+  {name:'DALL·E 3',speed:5,quality:8,cost:5,open:3,social:6,color:COL.green},
+  {name:'Midjourney',speed:4,quality:9,cost:3,open:2,social:7,color:COL.purple},
+  {name:'Stable Diffusion',speed:8,quality:7,cost:9,open:9,social:4,color:COL.teal},
+];
+
+function drawCompetitor(){
+  ctx.fillStyle=COL.bg;ctx.fillRect(0,0,W,H);
+  const cx=W/2,cy=H/2;
+  // Radar background
+  const dims=['Speed','Quality','Cost','Open Source','Social'];
+  const dCount=dims.length;
+  const maxR=Math.min(W,H)/2-80;
+  // Grid rings
+  for(let ring=1;ring<=5;ring++){
+    const r=maxR*ring/5;
+    ctx.beginPath();
+    for(let i=0;i<=dCount;i++){
+      const angle=i/dCount*Math.PI*2-Math.PI/2;
+      const px=cx+Math.cos(angle)*r;const py=cy+Math.sin(angle)*r;
+      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    }ctx.closePath();ctx.strokeStyle=COL.grid;ctx.lineWidth=1;ctx.stroke();
+  }
+  // Axis lines
+  for(let i=0;i<dCount;i++){
+    const angle=i/dCount*Math.PI*2-Math.PI/2;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(angle)*maxR,cy+Math.sin(angle)*maxR);ctx.strokeStyle=COL.grid;ctx.stroke();
+    // Label
+    const lx=cx+Math.cos(angle)*(maxR+20);const ly=cy+Math.sin(angle)*(maxR+20);
+    ctx.fillStyle=COL.dim;ctx.font='10px sans-serif';ctx.textAlign='center';
+    ctx.fillText(dims[i],lx,ly);
+  }
+  // Data polygons
+  competitors.forEach((c,ci)=>{
+    ctx.beginPath();
+    for(let i=0;i<=dCount;i++){
+      const idx=i%dCount;const angle=idx/dCount*Math.PI*2-Math.PI/2;
+      const val=c[dims[idx].toLowerCase()]/10;
+      const px=cx+Math.cos(angle)*maxR*val;const py=cy+Math.sin(angle)*maxR*val;
+      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    }ctx.closePath();ctx.fillStyle=c.color;ctx.globalAlpha=.15;ctx.fill();ctx.globalAlpha=1;
+    ctx.strokeStyle=c.color;ctx.lineWidth=2;ctx.stroke();
+    // Points
+    for(let i=0;i<dCount;i++){
+      const angle=i/dCount*Math.PI*2-Math.PI/2;
+      const val=c[dims[i].toLowerCase()]/10;
+      const px=cx+Math.cos(angle)*maxR*val;const py=cy+Math.sin(angle)*maxR*val;
+      ctx.beginPath();ctx.arc(px,py,4,0,Math.PI*2);ctx.fillStyle=c.color;ctx.fill();
+    }
+  });
+  // Legend
+  const ly=H-80;
+  ctx.textAlign='left';
+  competitors.forEach((c,i)=>{
+    const lx=20+i*120;
+    ctx.fillStyle=c.color;ctx.fillRect(lx,ly,10,10);
+    ctx.fillStyle=COL.text;ctx.font='10px sans-serif';ctx.fillText(c.name,lx+14,ly+9);
+  });
+  hud.innerHTML='Competitor Radar · 4 AI Generators';
+  stats.textContent=`Meta AI: Social-first · Midjourney: Quality king · Stable Diffusion: Open-source leader`;
+}
+
+// ---- MOUSE / TOOLTIP ----
+let mouse={x:-1,y:-1,fx:-1};
+canvas.addEventListener('mousemove',e=>{
+  const r=canvas.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top;
+  if(mode==='filter'){
+    const cols=Math.min(5,Math.floor((W-40)/130)),rows=Math.ceil(30/cols);
+    const cw=120,ch=90,gap=8,sx=(W-cols*(cw+gap)+gap)/2,sy=10;
+    let found=-1;
+    for(let i=0;i<30;i++){
+      const col=i%cols,row=Math.floor(i/cols);
+      const x=sx+col*(cw+gap),y=sy+row*(ch+gap);
+      if(mouse.x>=x&&mouse.x<=x+cw&&mouse.y>=y&&mouse.y<=y+ch)found=i;
+    }
+    mouse.fx=found;
+    if(found>=0){
+      const f=FILTERS[found];
+      tooltip.style.display='block';tooltip.style.left=Math.min(mouse.x+10,W-230)+'px';tooltip.style.top=Math.min(mouse.y+10,H-80)+'px';
+      const hue=(found*12.3+rng()*20)%360;
+      tooltip.innerHTML=`<div style="color:${COL.purple};font-weight:bold;margin-bottom:4px">Filter #${found+1}: ${f.name}</div><div style="color:${COL.dim};font-size:10px">${f.desc}</div><div style="color:${f.cat==='lighting'?COL.gold:COL.teal};font-size:9px;margin-top:4px">${f.cat.toUpperCase()} · Confidence: ${65+Math.floor(rng()*30)}%</div>`;
+    }else{tooltip.style.display='none';}
+  }
+});
+canvas.addEventListener('mouseleave',()=>{mouse.x=-1;mouse.y=-1;tooltip.style.display='none';mouse.fx=-1;});
+
+// ---- MAIN LOOP ----
+function animate(){
+  t+=.016;
+  switch(mode){
+    case'filter':drawFilterGallery();break;
+    case'timeline':drawTimeline();break;
+    case'reasoning':drawReasoning();break;
+    case'competitor':drawCompetitor();break;
+  }
+  requestAnimationFrame(animate);
+}
+animate();
+</script>
+</body>
+</html>
